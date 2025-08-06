@@ -1,0 +1,1646 @@
+
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>星级评价与问题整改系统</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    <!-- 引入SheetJS库用于Excel导出 -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    
+    <!-- 配置Tailwind自定义主题 -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#2563EB',
+                        secondary: '#F59E0B',
+                        success: '#10B981',
+                        danger: '#EF4444',
+                        neutral: '#F3F4F6',
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+    
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .content-auto {
+                content-visibility: auto;
+            }
+            .star-transition {
+                transition: all 0.3s ease;
+            }
+            .card-shadow {
+                box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05), 0 8px 10px -6px rgba(0, 0, 0, 0.02);
+            }
+            .photo-preview {
+                height: 120px;
+                object-fit: cover;
+                cursor: pointer;
+            }
+            .fade-in {
+                animation: fadeIn 0.5s ease-in-out;
+            }
+            @keyframes fadeIn {
+                from { opacity: 0; }
+                to { opacity: 1; }
+            }
+            .sort-indicator {
+                display: inline-block;
+                margin-left: 5px;
+                vertical-align: middle;
+            }
+            .camera-container {
+                position: relative;
+                width: 100%;
+                background-color: #000;
+                border-radius: 8px;
+                overflow: hidden;
+            }
+            .camera-preview {
+                width: 100%;
+                height: auto;
+                display: block;
+            }
+            .camera-overlay {
+                position: absolute;
+                top: 0;
+                left: 0;
+                right: 0;
+                bottom: 0;
+                border: 2px dashed rgba(255, 255, 255, 0.5);
+                border-radius: 8px;
+                pointer-events: none;
+            }
+            .camera-controls {
+                position: absolute;
+                bottom: 0;
+                left: 0;
+                right: 0;
+                padding: 16px;
+                background: linear-gradient(transparent, rgba(0, 0, 0, 0.7));
+                display: flex;
+                justify-content: center;
+                gap: 20px;
+            }
+            .camera-button {
+                width: 50px;
+                height: 50px;
+                border-radius: 50%;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                background-color: white;
+                border: none;
+                cursor: pointer;
+                transition: transform 0.2s;
+            }
+            .camera-button:hover {
+                transform: scale(1.1);
+            }
+            .camera-capture {
+                width: 60px;
+                height: 60px;
+                background-color: #EF4444;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 font-sans text-gray-800">
+    <!-- 顶部导航 -->
+    <header class="bg-white shadow-sm sticky top-0 z-50">
+        <div class="container mx-auto px-4 py-4 flex flex-col md:flex-row justify-between items-center">
+            <div class="flex items-center mb-3 md:mb-0">
+                <i class="fa fa-star text-secondary text-2xl mr-3"></i>
+                <h1 class="text-xl md:text-2xl font-bold text-primary">星级评价与问题整改系统</h1>
+            </div>
+            <div class="flex space-x-3">
+                <button id="exportExcelBtn" class="flex items-center px-4 py-2 bg-success text-white rounded-lg hover:bg-success/90 transition-colors text-sm">
+                    <i class="fa fa-file-excel-o mr-2"></i>导出Excel
+                </button>
+                <button id="exportAllPhotosBtn" class="flex items-center px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors text-sm">
+                    <i class="fa fa-file-image-o mr-2"></i>导出所有照片
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="container mx-auto px-4 py-6 md:py-10">
+        <!-- 表单与列表切换 -->
+        <div class="flex justify-center mb-8 border-b border-gray-200">
+            <button id="formTab" class="px-6 py-3 font-medium text-primary border-b-2 border-primary">
+                <i class="fa fa-pencil mr-2"></i>添加评价
+            </button>
+            <button id="listTab" class="px-6 py-3 font-medium text-gray-500 hover:text-gray-700 transition-colors">
+                <i class="fa fa-list mr-2"></i>评价列表
+            </button>
+        </div>
+        
+        <!-- 评价表单区域 -->
+        <section id="formSection" class="max-w-3xl mx-auto mb-10">
+            <div class="bg-white rounded-2xl p-6 md:p-8 card-shadow">
+                <h2 class="text-xl md:text-2xl font-bold mb-6 pb-3 border-b border-gray-100">填写评价信息</h2>
+                
+                <form id="ratingForm" class="space-y-6">
+                    <!-- 设备编号 -->
+                    <div class="space-y-2">
+                        <label for="deviceId" class="block text-sm font-medium text-gray-700">设备编号 <span class="text-danger">*</span></label>
+                        <input 
+                            type="text" 
+                            id="deviceId" 
+                            name="deviceId" 
+                            required
+                            class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:ring-2 focus:ring-primary focus:border-primary transition-all outline-none"
+                            placeholder="请输入设备编号"
+                        >
+                    </div>
+                    
+                    <!-- 日期 -->
+                    <div class="space-y-2">
+                        <label for="ratingDate" class="block text-sm font-medium text-gray-700">日期 <span class="text-danger">*</span></label>
+                        <input 
+                            type="date" 
+                            id="ratingDate" 
+                            name="ratingDate" 
+                            required
+                            class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:ring-2 focus:ring-primary focus:border-primary transition-all outline-none"
+                        >
+                    </div>
+                    
+                    <!-- 星级评价 -->
+                    <div class="space-y-3">
+                        <label class="block text-sm font-medium text-gray-700">评价星级 <span class="text-danger">*</span></label>
+                        <div class="flex justify-center text-4xl" id="starRating">
+                            <span class="star cursor-pointer text-gray-300 mx-1 star-transition" data-rating="1">
+                                <i class="fa fa-star"></i>
+                            </span>
+                            <span class="star cursor-pointer text-gray-300 mx-1 star-transition" data-rating="2">
+                                <i class="fa fa-star"></i>
+                            </span>
+                            <span class="star cursor-pointer text-gray-300 mx-1 star-transition" data-rating="3">
+                                <i class="fa fa-star"></i>
+                            </span>
+                            <span class="star cursor-pointer text-gray-300 mx-1 star-transition" data-rating="4">
+                                <i class="fa fa-star"></i>
+                            </span>
+                            <span class="star cursor-pointer text-gray-300 mx-1 star-transition" data-rating="5">
+                                <i class="fa fa-star"></i>
+                            </span>
+                        </div>
+                        <p id="ratingText" class="text-center text-gray-500 mt-2">请点击星星进行评分</p>
+                    </div>
+                    
+                    <!-- 问题描述 -->
+                    <div class="space-y-2">
+                        <label for="problemDescription" class="block text-sm font-medium text-gray-700">问题描述 <span class="text-danger">*</span></label>
+                        <textarea 
+                            id="problemDescription" 
+                            name="problemDescription" 
+                            rows="3"
+                            required
+                            class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:ring-2 focus:ring-primary focus:border-primary transition-all outline-none resize-none"
+                            placeholder="请描述设备存在的问题..."
+                        ></textarea>
+                    </div>
+                    
+                    <!-- 问题照片 -->
+                    <div class="space-y-2">
+                        <label class="block text-sm font-medium text-gray-700">问题照片 <span class="text-danger">*</span></label>
+                        <div class="border-2 border-dashed border-gray-300 rounded-lg p-4 text-center hover:border-primary transition-colors">
+                            <input 
+                                type="file" 
+                                id="problemPhoto" 
+                                name="problemPhoto" 
+                                accept="image/*"
+                                class="hidden"
+                            >
+                            <div id="problemPhotoOptions" class="flex flex-col items-center justify-center py-6">
+                                <i class="fa fa-camera text-3xl text-gray-400 mb-2"></i>
+                                <p class="text-gray-500 mb-3">点击上传问题照片或使用相机拍摄</p>
+                                <div class="flex gap-3">
+                                    <label for="problemPhoto" class="px-4 py-2 bg-primary/10 text-primary rounded-lg hover:bg-primary/20 transition-colors cursor-pointer text-sm">
+                                        <i class="fa fa-image mr-1"></i> 从图库选择
+                                    </label>
+                                    <button type="button" id="takeProblemPhoto" class="px-4 py-2 bg-primary/10 text-primary rounded-lg hover:bg-primary/20 transition-colors text-sm">
+                                        <i class="fa fa-camera mr-1"></i> 使用相机
+                                    </button>
+                                </div>
+                                <p class="text-gray-400 text-xs mt-3">支持JPG、PNG格式</p>
+                            </div>
+                            <div id="problemPhotoPreview" class="hidden mt-3">
+                                <img src="" alt="问题照片预览" class="max-w-full h-48 object-contain mx-auto rounded">
+                                <div class="mt-2 flex justify-center gap-3">
+                                    <button type="button" id="retryProblemPhoto" class="text-primary hover:text-primary/80 text-sm">
+                                        <i class="fa fa-refresh mr-1"></i> 重新选择
+                                    </button>
+                                    <button type="button" id="removeProblemPhoto" class="text-danger hover:text-danger/80 text-sm">
+                                        <i class="fa fa-trash mr-1"></i> 移除
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- 整改照片 -->
+                    <div class="space-y-2">
+                        <label class="block text-sm font-medium text-gray-700">整改照片</label>
+                        <div class="border-2 border-dashed border-gray-300 rounded-lg p-4 text-center hover:border-primary transition-colors">
+                            <input 
+                                type="file" 
+                                id="rectificationPhoto" 
+                                name="rectificationPhoto" 
+                                accept="image/*"
+                                class="hidden"
+                            >
+                            <div id="rectificationPhotoOptions" class="flex flex-col items-center justify-center py-6">
+                                <i class="fa fa-picture-o text-3xl text-gray-400 mb-2"></i>
+                                <p class="text-gray-500 mb-3">点击上传整改照片或使用相机拍摄</p>
+                                <div class="flex gap-3">
+                                    <label for="rectificationPhoto" class="px-4 py-2 bg-primary/10 text-primary rounded-lg hover:bg-primary/20 transition-colors cursor-pointer text-sm">
+                                        <i class="fa fa-image mr-1"></i> 从图库选择
+                                    </label>
+                                    <button type="button" id="takeRectificationPhoto" class="px-4 py-2 bg-primary/10 text-primary rounded-lg hover:bg-primary/20 transition-colors text-sm">
+                                        <i class="fa fa-camera mr-1"></i> 使用相机
+                                    </button>
+                                </div>
+                                <p class="text-gray-400 text-xs mt-3">支持JPG、PNG格式</p>
+                            </div>
+                            <div id="rectificationPhotoPreview" class="hidden mt-3">
+                                <img src="" alt="整改照片预览" class="max-w-full h-48 object-contain mx-auto rounded">
+                                <div class="mt-2 flex justify-center gap-3">
+                                    <button type="button" id="retryRectificationPhoto" class="text-primary hover:text-primary/80 text-sm">
+                                        <i class="fa fa-refresh mr-1"></i> 重新选择
+                                    </button>
+                                    <button type="button" id="removeRectificationPhoto" class="text-danger hover:text-danger/80 text-sm">
+                                        <i class="fa fa-trash mr-1"></i> 移除
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- 提交按钮 -->
+                    <button 
+                        type="submit" 
+                        class="w-full bg-primary hover:bg-primary/90 text-white font-medium py-3 px-4 rounded-lg transition-all duration-300 transform hover:translate-y-[-2px] active:translate-y-0 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2"
+                    >
+                        提交评价
+                    </button>
+                </form>
+            </div>
+        </section>
+        
+        <!-- 评价列表区域 -->
+        <section id="listSection" class="hidden max-w-5xl mx-auto">
+            <div class="bg-white rounded-2xl p-6 md:p-8 card-shadow mb-6">
+                <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6">
+                    <h2 class="text-xl md:text-2xl font-bold mb-4 md:mb-0">评价汇总列表</h2>
+                    <div class="w-full md:w-auto">
+                        <div class="relative">
+                            <input 
+                                type="text" 
+                                id="searchInput" 
+                                placeholder="搜索设备编号..." 
+                                class="w-full md:w-64 px-4 py-2 pl-10 rounded-lg border border-gray-300 focus:ring-2 focus:ring-primary focus:border-primary transition-all outline-none"
+                            >
+                            <i class="fa fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400"></i>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 列表统计 -->
+                <div class="flex flex-wrap gap-4 mb-6 text-sm">
+                    <div class="flex items-center">
+                        <span class="bg-blue-100 text-blue-800 px-3 py-1 rounded-full flex items-center">
+                            <i class="fa fa-list-ul mr-1"></i> 总记录: <span id="totalRecords">0</span>
+                        </span>
+                    </div>
+                    <div class="flex items-center">
+                        <span class="bg-yellow-100 text-yellow-800 px-3 py-1 rounded-full flex items-center cursor-pointer hover:bg-yellow-200 transition-colors" id="showPendingRecords">
+                            <i class="fa fa-exclamation-triangle mr-1"></i> 待整改: <span id="pendingRecords">0</span>
+                        </span>
+                    </div>
+                    <div class="flex items-center">
+                        <span class="bg-green-100 text-green-800 px-3 py-1 rounded-full flex items-center cursor-pointer hover:bg-green-200 transition-colors" id="showCompletedRecords">
+                            <i class="fa fa-check-circle mr-1"></i> 已整改: <span id="completedRecords">0</span>
+                        </span>
+                    </div>
+                    <div class="flex items-center">
+                        <span class="bg-gray-100 text-gray-800 px-3 py-1 rounded-full flex items-center cursor-pointer hover:bg-gray-200 transition-colors" id="showAllRecords">
+                            <i class="fa fa-refresh mr-1"></i> 显示全部
+                        </span>
+                    </div>
+                </div>
+                
+                <!-- 列表 -->
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors" id="sortByDeviceId">
+                                    设备编号
+                                    <span class="sort-indicator">
+                                        <i class="fa fa-sort-amount-asc"></i>
+                                    </span>
+                                </th>
+                                <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">日期</th>
+                                <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">评分</th>
+                                <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">问题简述</th>
+                                <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">整改状态</th>
+                                <th scope="col" class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="recordsTableBody" class="bg-white divide-y divide-gray-200">
+                            <!-- 记录将通过JavaScript动态添加 -->
+                            <tr class="text-center">
+                                <td colspan="6" class="px-6 py-10 text-gray-500">
+                                    <i class="fa fa-folder-open-o text-3xl mb-2 block"></i>
+                                    暂无评价记录，请添加评价
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+    
+    <!-- 相机模态框 -->
+    <div id="cameraModal" class="fixed inset-0 bg-black bg-opacity-80 z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col fade-in">
+            <div class="p-4 border-b border-gray-100 flex justify-between items-center bg-white">
+                <h3 class="text-lg font-bold" id="cameraModalTitle">拍摄照片</h3>
+                <button id="closeCameraModalBtn" class="text-gray-400 hover:text-gray-600 transition-colors">
+                    <i class="fa fa-times text-xl"></i>
+                </button>
+            </div>
+            <div class="flex-1 flex flex-col">
+                <div class="camera-container flex-1">
+                    <video id="cameraPreview" class="camera-preview" autoplay playsinline></video>
+                    <div class="camera-overlay"></div>
+                    <div class="camera-controls">
+                        <button id="switchCameraBtn" class="camera-button">
+                            <i class="fa fa-refresh text-gray-800"></i>
+                        </button>
+                        <button id="capturePhotoBtn" class="camera-button camera-capture">
+                            <i class="fa fa-circle text-white"></i>
+                        </button>
+                        <button id="cancelPhotoBtn" class="camera-button">
+                            <i class="fa fa-times text-gray-800"></i>
+                        </button>
+                    </div>
+                </div>
+                <div id="photoReview" class="hidden p-4 border-t border-gray-100">
+                    <h4 class="font-medium mb-2">照片预览</h4>
+                    <img id="capturedPhoto" src="" alt="拍摄的照片" class="w-full h-auto rounded-lg mb-3">
+                    <div class="flex gap-3">
+                        <button id="retakePhotoBtn" class="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-gray-700 font-medium hover:bg-gray-50 transition-colors">
+                            重拍
+                        </button>
+                        <button id="confirmPhotoBtn" class="flex-1 px-4 py-2 bg-primary hover:bg-primary/90 text-white font-medium rounded-lg transition-colors">
+                            确认使用
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- 查看/编辑模态框 -->
+    <div id="editModal" class="fixed inset-0 bg-black bg-opacity-50 z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl w-full max-w-3xl max-h-[90vh] overflow-y-auto fade-in">
+            <div class="p-6 border-b border-gray-100 flex justify-between items-center sticky top-0 bg-white z-10">
+                <h3 class="text-xl font-bold">编辑评价</h3>
+                <button id="closeModalBtn" class="text-gray-400 hover:text-gray-600 transition-colors">
+                    <i class="fa fa-times text-xl"></i>
+                </button>
+            </div>
+            <div class="p-6">
+                <form id="editForm" class="space-y-6">
+                    <input type="hidden" id="editRecordId">
+                    
+                    <!-- 设备编号 -->
+                    <div class="space-y-2">
+                        <label for="editDeviceId" class="block text-sm font-medium text-gray-700">设备编号</label>
+                        <input 
+                            type="text" 
+                            id="editDeviceId" 
+                            required
+                            class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:ring-2 focus:ring-primary focus:border-primary transition-all outline-none"
+                        >
+                    </div>
+                    
+                    <!-- 日期 -->
+                    <div class="space-y-2">
+                        <label for="editRatingDate" class="block text-sm font-medium text-gray-700">日期</label>
+                        <input 
+                            type="date" 
+                            id="editRatingDate" 
+                            required
+                            class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:ring-2 focus:ring-primary focus:border-primary transition-all outline-none"
+                        >
+                    </div>
+                    
+                    <!-- 星级评价 -->
+                    <div class="space-y-3">
+                        <label class="block text-sm font-medium text-gray-700">评价星级</label>
+                        <div class="flex justify-center text-4xl" id="editStarRating">
+                            <span class="star cursor-pointer text-gray-300 mx-1 star-transition" data-rating="1">
+                                <i class="fa fa-star"></i>
+                            </span>
+                            <span class="star cursor-pointer text-gray-300 mx-1 star-transition" data-rating="2">
+                                <i class="fa fa-star"></i>
+                            </span>
+                            <span class="star cursor-pointer text-gray-300 mx-1 star-transition" data-rating="3">
+                                <i class="fa fa-star"></i>
+                            </span>
+                            <span class="star cursor-pointer text-gray-300 mx-1 star-transition" data-rating="4">
+                                <i class="fa fa-star"></i>
+                            </span>
+                            <span class="star cursor-pointer text-gray-300 mx-1 star-transition" data-rating="5">
+                                <i class="fa fa-star"></i>
+                            </span>
+                        </div>
+                        <p id="editRatingText" class="text-center text-gray-500 mt-2">请点击星星进行评分</p>
+                    </div>
+                    
+                    <!-- 问题描述 -->
+                    <div class="space-y-2">
+                        <label for="editProblemDescription" class="block text-sm font-medium text-gray-700">问题描述</label>
+                        <textarea 
+                            id="editProblemDescription" 
+                            rows="3"
+                            required
+                            class="w-full px-4 py-3 rounded-lg border border-gray-300 focus:ring-2 focus:ring-primary focus:border-primary transition-all outline-none resize-none"
+                        ></textarea>
+                    </div>
+                    
+                    <!-- 问题照片 -->
+                    <div class="space-y-2">
+                        <label class="block text-sm font-medium text-gray-700">问题照片</label>
+                        <div class="border border-gray-200 rounded-lg p-2">
+                            <img id="editProblemPhoto" src="" alt="问题照片" class="max-w-full h-48 object-contain mx-auto rounded">
+                            <div class="mt-2 flex justify-center gap-3">
+                                <button type="button" id="downloadProblemPhoto" class="text-primary hover:text-primary/80 text-sm flex items-center">
+                                    <i class="fa fa-download mr-1"></i> 下载照片
+                                </button>
+                                <span class="mx-2 text-gray-300">|</span>
+                                <label for="editNewProblemPhoto" class="text-primary hover:text-primary/80 text-sm cursor-pointer flex items-center">
+                                    <i class="fa fa-image mr-1"></i> 从图库选择
+                                </label>
+                                <span class="mx-2 text-gray-300">|</span>
+                                <button type="button" id="editTakeProblemPhoto" class="text-primary hover:text-primary/80 text-sm flex items-center">
+                                    <i class="fa fa-camera mr-1"></i> 使用相机拍摄
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- 整改照片 -->
+                    <div class="space-y-2">
+                        <label class="block text-sm font-medium text-gray-700">整改照片</label>
+                        <div id="editRectificationContainer" class="border-2 border-dashed border-gray-300 rounded-lg p-4 text-center hover:border-primary transition-colors">
+                            <input 
+                                type="file" 
+                                id="editNewRectificationPhoto" 
+                                accept="image/*"
+                                class="hidden"
+                            >
+                            <div id="editRectificationPhotoOptions" class="flex flex-col items-center justify-center py-6">
+                                <i class="fa fa-picture-o text-3xl text-gray-400 mb-2"></i>
+                                <p class="text-gray-500 mb-3">点击上传整改照片或使用相机拍摄</p>
+                                <div class="flex gap-3">
+                                    <label for="editNewRectificationPhoto" class="px-4 py-2 bg-primary/10 text-primary rounded-lg hover:bg-primary/20 transition-colors cursor-pointer text-sm">
+                                        <i class="fa fa-image mr-1"></i> 从图库选择
+                                    </label>
+                                    <button type="button" id="editTakeRectificationPhoto" class="px-4 py-2 bg-primary/10 text-primary rounded-lg hover:bg-primary/20 transition-colors text-sm">
+                                        <i class="fa fa-camera mr-1"></i> 使用相机
+                                    </button>
+                                </div>
+                            </div>
+                            <div id="editRectificationPhotoPreview" class="hidden mt-3">
+                                <img id="editRectificationPhoto" src="" alt="整改照片" class="max-w-full h-48 object-contain mx-auto rounded">
+                                <div class="mt-2 flex justify-center gap-3">
+                                    <button type="button" id="downloadRectificationPhoto" class="text-primary hover:text-primary/80 text-sm flex items-center">
+                                        <i class="fa fa-download mr-1"></i> 下载照片
+                                    </button>
+                                    <span class="mx-2 text-gray-300">|</span>
+                                    <button type="button" id="editRetryRectificationPhoto" class="text-primary hover:text-primary/80 text-sm flex items-center">
+                                        <i class="fa fa-refresh mr-1"></i> 重新选择
+                                    </button>
+                                    <span class="mx-2 text-gray-300">|</span>
+                                    <button type="button" id="editRemoveRectificationPhoto" class="text-danger hover:text-danger/80 text-sm flex items-center">
+                                        <i class="fa fa-trash mr-1"></i> 移除照片
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- 按钮 -->
+                    <div class="flex space-x-4 pt-4">
+                        <button 
+                            type="button" 
+                            id="cancelEditBtn" 
+                            class="flex-1 px-4 py-3 border border-gray-300 rounded-lg text-gray-700 font-medium hover:bg-gray-50 transition-colors"
+                        >
+                            取消
+                        </button>
+                        <button 
+                            type="submit" 
+                            class="flex-1 px-4 py-3 bg-primary hover:bg-primary/90 text-white font-medium rounded-lg transition-colors"
+                        >
+                            保存修改
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    
+    <!-- 成功提示 -->
+    <div id="toast" class="fixed bottom-6 right-6 bg-success text-white px-6 py-3 rounded-lg shadow-lg transform translate-y-20 opacity-0 transition-all duration-300 flex items-center z-50">
+        <i class="fa fa-check-circle mr-2"></i>
+        <span id="toastMessage">操作成功</span>
+    </div>
+
+    <script>
+        // 全局变量
+        let selectedRating = 0;
+        let editSelectedRating = 0;
+        let records = JSON.parse(localStorage.getItem('ratingRecords')) || [];
+        let currentEditingId = null;
+        let sortDirection = 'asc'; // 排序方向：asc-升序，desc-降序
+        let currentFilter = 'all'; // 当前筛选条件：all-全部，pending-待整改，completed-已整改
+        let cameraStream = null;
+        let currentCameraType = 'environment'; // 'environment' 或 'user'
+        let activePhotoType = null; // 'problem' 或 'rectification'，用于标识当前正在拍摄哪种照片
+        let isEditMode = false; // 是否在编辑模式下使用相机
+        
+        // DOM加载完成后初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            // 设置默认日期为今天
+            const today = new Date().toISOString().split('T')[0];
+            document.getElementById('ratingDate').value = today;
+            
+            // 按设备编号升序排序记录
+            sortRecordsByDeviceId();
+            
+            // 初始化星级评分功能
+            initStarRating();
+            initEditStarRating();
+            
+            // 初始化照片预览和相机功能
+            initPhotoAndCameraFunctions();
+            
+            // 初始化表单提交
+            initFormSubmit();
+            
+            // 初始化标签页切换
+            initTabSwitch();
+            
+            // 初始化列表
+            updateRecordsTable();
+            updateStatistics();
+            
+            // 初始化搜索功能
+            initSearch();
+            
+            // 初始化编辑模态框
+            initEditModal();
+            
+            // 初始化导出功能
+            initExportFunctions();
+            
+            // 初始化排序功能
+            initSorting();
+            
+            // 初始化筛选功能
+            initFiltering();
+            
+            // 初始化相机模态框
+            initCameraModal();
+        });
+        
+        // 按设备编号排序记录
+        function sortRecordsByDeviceId() {
+            records.sort((a, b) => {
+                // 提取设备编号中的数字部分进行比较
+                const numA = parseInt(a.deviceId.replace(/\D/g, '')) || 0;
+                const numB = parseInt(b.deviceId.replace(/\D/g, '')) || 0;
+                
+                if (sortDirection === 'asc') {
+                    return numA - numB;
+                } else {
+                    return numB - numA;
+                }
+            });
+        }
+        
+        // 初始化排序功能
+        function initSorting() {
+            const sortByDeviceId = document.getElementById('sortByDeviceId');
+            
+            sortByDeviceId.addEventListener('click', function() {
+                // 切换排序方向
+                sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
+                
+                // 更新排序图标
+                const sortIndicator = this.querySelector('.sort-indicator i');
+                if (sortDirection === 'asc') {
+                    sortIndicator.className = 'fa fa-sort-amount-asc';
+                } else {
+                    sortIndicator.className = 'fa fa-sort-amount-desc';
+                }
+                
+                // 重新排序并更新表格
+                sortRecordsByDeviceId();
+                updateRecordsTable();
+            });
+        }
+        
+        // 初始化筛选功能
+        function initFiltering() {
+            document.getElementById('showPendingRecords').addEventListener('click', function() {
+                currentFilter = 'pending';
+                const pendingRecords = records.filter(record => !record.rectificationPhoto);
+                // 对未整改内容按设备编号升序排序
+                pendingRecords.sort((a, b) => {
+                    const numA = parseInt(a.deviceId.replace(/\D/g, '')) || 0;
+                    const numB = parseInt(b.deviceId.replace(/\D/g, '')) || 0;
+                    return numA - numB; // 始终升序
+                });
+                updateRecordsTable(pendingRecords);
+            });
+            
+            document.getElementById('showCompletedRecords').addEventListener('click', function() {
+                currentFilter = 'completed';
+                const completedRecords = records.filter(record => !!record.rectificationPhoto);
+                // 对已整改内容按设备编号升序排序
+                completedRecords.sort((a, b) => {
+                    const numA = parseInt(a.deviceId.replace(/\D/g, '')) || 0;
+                    const numB = parseInt(b.deviceId.replace(/\D/g, '')) || 0;
+                    return numA - numB; // 始终升序
+                });
+                updateRecordsTable(completedRecords);
+            });
+            
+            document.getElementById('showAllRecords').addEventListener('click', function() {
+                currentFilter = 'all';
+                updateRecordsTable();
+            });
+        }
+        
+        // 初始化星级评分
+        function initStarRating() {
+            const stars = document.querySelectorAll('#starRating .star');
+            const ratingText = document.getElementById('ratingText');
+            
+            // 星级文本描述
+            const ratingDescriptions = {
+                0: "请点击星星进行评分",
+                1: "很差",
+                2: "一般",
+                3: "良好",
+                4: "很好",
+                5: "非常好"
+            };
+            
+            // 为每个星星添加点击事件
+            stars.forEach(star => {
+                star.addEventListener('click', function() {
+                    selectedRating = parseInt(this.getAttribute('data-rating'));
+                    updateStars(stars, selectedRating);
+                    ratingText.textContent = ratingDescriptions[selectedRating];
+                });
+                
+                // 鼠标悬停效果
+                star.addEventListener('mouseover', function() {
+                    const tempRating = parseInt(this.getAttribute('data-rating'));
+                    highlightStars(stars, tempRating);
+                });
+                
+                // 鼠标离开效果
+                star.addEventListener('mouseout', function() {
+                    updateStars(stars, selectedRating);
+                });
+            });
+        }
+        
+        // 初始化编辑模态框中的星级评分
+        function initEditStarRating() {
+            const stars = document.querySelectorAll('#editStarRating .star');
+            const ratingText = document.getElementById('editRatingText');
+            
+            // 星级文本描述
+            const ratingDescriptions = {
+                0: "请点击星星进行评分",
+                1: "很差",
+                2: "一般",
+                3: "良好",
+                4: "很好",
+                5: "非常好"
+            };
+            
+            // 为每个星星添加点击事件
+            stars.forEach(star => {
+                star.addEventListener('click', function() {
+                    editSelectedRating = parseInt(this.getAttribute('data-rating'));
+                    updateStars(stars, editSelectedRating);
+                    ratingText.textContent = ratingDescriptions[editSelectedRating];
+                });
+                
+                // 鼠标悬停效果
+                star.addEventListener('mouseover', function() {
+                    const tempRating = parseInt(this.getAttribute('data-rating'));
+                    highlightStars(stars, tempRating);
+                });
+                
+                // 鼠标离开效果
+                star.addEventListener('mouseout', function() {
+                    updateStars(stars, editSelectedRating);
+                });
+            });
+        }
+        
+        // 更新星星显示状态
+        function updateStars(stars, rating) {
+            highlightStars(stars, rating);
+        }
+        
+        // 高亮星星
+        function highlightStars(stars, rating) {
+            stars.forEach(star => {
+                const starRating = parseInt(star.getAttribute('data-rating'));
+                if (starRating <= rating) {
+                    star.classList.remove('text-gray-300');
+                    star.classList.add('text-secondary', 'scale-110');
+                } else {
+                    star.classList.remove('text-secondary', 'scale-110');
+                    star.classList.add('text-gray-300');
+                }
+            });
+        }
+        
+        // 初始化照片和相机功能
+        function initPhotoAndCameraFunctions() {
+            // 问题照片相关
+            const problemPhotoInput = document.getElementById('problemPhoto');
+            const problemPhotoPreview = document.getElementById('problemPhotoPreview');
+            const problemPhotoOptions = document.getElementById('problemPhotoOptions');
+            const problemPhotoImg = problemPhotoPreview.querySelector('img');
+            const retryProblemPhoto = document.getElementById('retryProblemPhoto');
+            const removeProblemPhoto = document.getElementById('removeProblemPhoto');
+            const takeProblemPhoto = document.getElementById('takeProblemPhoto');
+            
+            // 问题照片预览
+            problemPhotoInput.addEventListener('change', function(e) {
+                if (e.target.files && e.target.files[0]) {
+                    const reader = new FileReader();
+                    
+                    reader.onload = function(e) {
+                        problemPhotoImg.src = e.target.result;
+                        problemPhotoOptions.classList.add('hidden');
+                        problemPhotoPreview.classList.remove('hidden');
+                        problemPhotoPreview.classList.add('fade-in');
+                    }
+                    
+                    reader.readAsDataURL(e.target.files[0]);
+                }
+            });
+            
+            // 重新选择问题照片
+            retryProblemPhoto.addEventListener('click', function() {
+                problemPhotoPreview.classList.add('hidden');
+                problemPhotoOptions.classList.remove('hidden');
+                problemPhotoInput.value = '';
+            });
+            
+            // 移除问题照片
+            removeProblemPhoto.addEventListener('click', function() {
+                problemPhotoPreview.classList.add('hidden');
+                problemPhotoOptions.classList.remove('hidden');
+                problemPhotoInput.value = '';
+                problemPhotoImg.src = '';
+            });
+            
+            // 拍摄问题照片
+            takeProblemPhoto.addEventListener('click', function() {
+                activePhotoType = 'problem';
+                isEditMode = false;
+                openCameraModal('拍摄问题照片');
+            });
+            
+            // 整改照片相关
+            const rectificationPhotoInput = document.getElementById('rectificationPhoto');
+            const rectificationPhotoPreview = document.getElementById('rectificationPhotoPreview');
+            const rectificationPhotoOptions = document.getElementById('rectificationPhotoOptions');
+            const rectificationPhotoImg = rectificationPhotoPreview.querySelector('img');
+            const retryRectificationPhoto = document.getElementById('retryRectificationPhoto');
+            const removeRectificationPhoto = document.getElementById('removeRectificationPhoto');
+            const takeRectificationPhoto = document.getElementById('takeRectificationPhoto');
+            
+            // 整改照片预览
+            rectificationPhotoInput.addEventListener('change', function(e) {
+                if (e.target.files && e.target.files[0]) {
+                    const reader = new FileReader();
+                    
+                    reader.onload = function(e) {
+                        rectificationPhotoImg.src = e.target.result;
+                        rectificationPhotoOptions.classList.add('hidden');
+                        rectificationPhotoPreview.classList.remove('hidden');
+                        rectificationPhotoPreview.classList.add('fade-in');
+                    }
+                    
+                    reader.readAsDataURL(e.target.files[0]);
+                }
+            });
+            
+            // 重新选择整改照片
+            retryRectificationPhoto.addEventListener('click', function() {
+                rectificationPhotoPreview.classList.add('hidden');
+                rectificationPhotoOptions.classList.remove('hidden');
+                rectificationPhotoInput.value = '';
+            });
+            
+            // 移除整改照片
+            removeRectificationPhoto.addEventListener('click', function() {
+                rectificationPhotoPreview.classList.add('hidden');
+                rectificationPhotoOptions.classList.remove('hidden');
+                rectificationPhotoInput.value = '';
+                rectificationPhotoImg.src = '';
+            });
+            
+            // 拍摄整改照片
+            takeRectificationPhoto.addEventListener('click', function() {
+                activePhotoType = 'rectification';
+                isEditMode = false;
+                openCameraModal('拍摄整改照片');
+            });
+        }
+        
+        // 初始化相机模态框
+        function initCameraModal() {
+            const cameraModal = document.getElementById('cameraModal');
+            const closeCameraModalBtn = document.getElementById('closeCameraModalBtn');
+            const cancelPhotoBtn = document.getElementById('cancelPhotoBtn');
+            const switchCameraBtn = document.getElementById('switchCameraBtn');
+            const capturePhotoBtn = document.getElementById('capturePhotoBtn');
+            const retakePhotoBtn = document.getElementById('retakePhotoBtn');
+            const confirmPhotoBtn = document.getElementById('confirmPhotoBtn');
+            const cameraPreview = document.getElementById('cameraPreview');
+            const photoReview = document.getElementById('photoReview');
+            const capturedPhoto = document.getElementById('capturedPhoto');
+            const cameraModalTitle = document.getElementById('cameraModalTitle');
+            
+            // 关闭相机模态框
+            function closeCameraModal() {
+                cameraModal.classList.add('hidden');
+                cameraModal.classList.remove('flex');
+                photoReview.classList.add('hidden');
+                cameraPreview.classList.remove('hidden');
+                
+                // 停止相机流
+                if (cameraStream) {
+                    cameraStream.getTracks().forEach(track => {
+                        track.stop();
+                    });
+                    cameraStream = null;
+                }
+            }
+            
+            closeCameraModalBtn.addEventListener('click', closeCameraModal);
+            cancelPhotoBtn.addEventListener('click', closeCameraModal);
+            
+            // 切换摄像头
+            switchCameraBtn.addEventListener('click', function() {
+                // 切换摄像头类型
+                currentCameraType = currentCameraType === 'environment' ? 'user' : 'environment';
+                
+                // 重新启动相机
+                if (cameraStream) {
+                    cameraStream.getTracks().forEach(track => {
+                        track.stop();
+                    });
+                }
+                
+                startCamera();
+            });
+            
+            // 拍摄照片
+            capturePhotoBtn.addEventListener('click', function() {
+                // 创建一个canvas来捕获当前视频帧
+                const canvas = document.createElement('canvas');
+                canvas.width = cameraPreview.videoWidth;
+                canvas.height = cameraPreview.videoHeight;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(cameraPreview, 0, 0, canvas.width, canvas.height);
+                
+                // 将canvas内容转换为图片URL
+                const photoDataUrl = canvas.toDataURL('image/jpeg');
+                
+                // 显示照片预览
+                capturedPhoto.src = photoDataUrl;
+                cameraPreview.classList.add('hidden');
+                photoReview.classList.remove('hidden');
+            });
+            
+            // 重拍照片
+            retakePhotoBtn.addEventListener('click', function() {
+                photoReview.classList.add('hidden');
+                cameraPreview.classList.remove('hidden');
+            });
+            
+            // 确认使用照片
+            confirmPhotoBtn.addEventListener('click', function() {
+                const photoDataUrl = capturedPhoto.src;
+                
+                if (isEditMode) {
+                    // 编辑模式下处理照片
+                    if (activePhotoType === 'problem') {
+                        document.getElementById('editProblemPhoto').src = photoDataUrl;
+                    } else if (activePhotoType === 'rectification') {
+                        document.getElementById('editRectificationPhoto').src = photoDataUrl;
+                        document.getElementById('editRectificationPhotoOptions').classList.add('hidden');
+                        document.getElementById('editRectificationPhotoPreview').classList.remove('hidden');
+                    }
+                } else {
+                    // 新增模式下处理照片
+                    if (activePhotoType === 'problem') {
+                        const problemPhotoImg = document.getElementById('problemPhotoPreview').querySelector('img');
+                        problemPhotoImg.src = photoDataUrl;
+                        document.getElementById('problemPhotoOptions').classList.add('hidden');
+                        document.getElementById('problemPhotoPreview').classList.remove('hidden');
+                    } else if (activePhotoType === 'rectification') {
+                        const rectificationPhotoImg = document.getElementById('rectificationPhotoPreview').querySelector('img');
+                        rectificationPhotoImg.src = photoDataUrl;
+                        document.getElementById('rectificationPhotoOptions').classList.add('hidden');
+                        document.getElementById('rectificationPhotoPreview').classList.remove('hidden');
+                    }
+                }
+                
+                closeCameraModal();
+                showToast('照片已保存');
+            });
+            
+            // 点击模态框外部关闭
+            cameraModal.addEventListener('click', function(e) {
+                if (e.target === cameraModal) {
+                    closeCameraModal();
+                }
+            });
+            
+            // 启动相机
+            function startCamera() {
+                const constraints = {
+                    video: {
+                        facingMode: currentCameraType
+                    },
+                    audio: false
+                };
+                
+                navigator.mediaDevices.getUserMedia(constraints)
+                    .then(stream => {
+                        cameraStream = stream;
+                        cameraPreview.srcObject = stream;
+                    })
+                    .catch(error => {
+                        console.error('无法访问相机:', error);
+                        showToast('无法访问相机，请确保已授予相机权限', 'error');
+                        closeCameraModal();
+                    });
+            }
+            
+            // 打开相机模态框
+            window.openCameraModal = function(title) {
+                cameraModalTitle.textContent = title;
+                cameraModal.classList.remove('hidden');
+                cameraModal.classList.add('flex');
+                startCamera();
+            }
+        }
+        
+        // 打开相机模态框的全局函数
+        function openCameraModal(title) {
+            window.openCameraModal(title);
+        }
+        
+        // 初始化表单提交
+        function initFormSubmit() {
+            const ratingForm = document.getElementById('ratingForm');
+            
+            ratingForm.addEventListener('submit', function(e) {
+                e.preventDefault();
+                
+                // 验证是否选择了星级
+                if (selectedRating === 0) {
+                    showToast('请至少选择1颗星进行评价', 'error');
+                    return;
+                }
+                
+                // 获取表单数据
+                const deviceId = document.getElementById('deviceId').value;
+                const ratingDate = document.getElementById('ratingDate').value;
+                const problemDescription = document.getElementById('problemDescription').value;
+                
+                // 获取照片数据
+                const problemPhotoPreview = document.getElementById('problemPhotoPreview');
+                const rectificationPhotoPreview = document.getElementById('rectificationPhotoPreview');
+                
+                if (!problemPhotoPreview.classList.contains('hidden')) {
+                    const problemPhoto = problemPhotoPreview.querySelector('img').src;
+                    let rectificationPhoto = null;
+                    
+                    if (!rectificationPhotoPreview.classList.contains('hidden')) {
+                        rectificationPhoto = rectificationPhotoPreview.querySelector('img').src;
+                    }
+                    
+                    // 创建新记录
+                    const newRecord = {
+                        id: Date.now().toString(), // 使用时间戳作为唯一ID
+                        deviceId,
+                        ratingDate,
+                        rating: selectedRating,
+                        problemDescription,
+                        problemPhoto,
+                        rectificationPhoto,
+                        createdAt: new Date().toISOString()
+                    };
+                    
+                    // 添加到记录数组
+                    records.push(newRecord);
+                    
+                    // 按设备编号排序
+                    sortRecordsByDeviceId();
+                    
+                    // 保存到本地存储
+                    saveRecords();
+                    
+                    // 更新列表
+                    updateRecordsTable();
+                    updateStatistics();
+                    
+                    // 重置表单
+                    ratingForm.reset();
+                    document.getElementById('ratingDate').value = new Date().toISOString().split('T')[0];
+                    selectedRating = 0;
+                    updateStars(document.querySelectorAll('#starRating .star'), 0);
+                    document.getElementById('ratingText').textContent = "请点击星星进行评分";
+                    problemPhotoPreview.classList.add('hidden');
+                    document.getElementById('problemPhotoOptions').classList.remove('hidden');
+                    rectificationPhotoPreview.classList.add('hidden');
+                    document.getElementById('rectificationPhotoOptions').classList.remove('hidden');
+                    
+                    // 显示成功提示
+                    showToast('评价提交成功');
+                    
+                    // 切换到列表标签页
+                    document.getElementById('listTab').click();
+                } else {
+                    showToast('请上传问题照片', 'error');
+                }
+            });
+        }
+        
+        // 初始化标签页切换
+        function initTabSwitch() {
+            const formTab = document.getElementById('formTab');
+            const listTab = document.getElementById('listTab');
+            const formSection = document.getElementById('formSection');
+            const listSection = document.getElementById('listSection');
+            
+            formTab.addEventListener('click', function() {
+                formTab.classList.add('text-primary', 'border-primary', 'border-b-2');
+                formTab.classList.remove('text-gray-500');
+                listTab.classList.remove('text-primary', 'border-primary', 'border-b-2');
+                listTab.classList.add('text-gray-500');
+                formSection.classList.remove('hidden');
+                listSection.classList.add('hidden');
+            });
+            
+            listTab.addEventListener('click', function() {
+                listTab.classList.add('text-primary', 'border-primary', 'border-b-2');
+                listTab.classList.remove('text-gray-500');
+                formTab.classList.remove('text-primary', 'border-primary', 'border-b-2');
+                formTab.classList.add('text-gray-500');
+                listSection.classList.remove('hidden');
+                formSection.classList.add('hidden');
+                updateRecordsTable(); // 刷新列表
+            });
+        }
+        
+        // 更新记录表格
+        function updateRecordsTable(filteredRecords = null) {
+            const tableBody = document.getElementById('recordsTableBody');
+            const recordsToDisplay = filteredRecords || records;
+            
+            // 清空表格
+            tableBody.innerHTML = '';
+            
+            if (recordsToDisplay.length === 0) {
+                let message = "暂无评价记录，请添加评价";
+                if (currentFilter === 'pending') {
+                    message = "暂无待整改记录";
+                } else if (currentFilter === 'completed') {
+                    message = "暂无已整改记录";
+                }
+                
+                tableBody.innerHTML = `
+                    <tr class="text-center">
+                        <td colspan="6" class="px-6 py-10 text-gray-500">
+                            <i class="fa fa-folder-open-o text-3xl mb-2 block"></i>
+                            ${message}
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+            
+            // 添加记录
+            recordsToDisplay.forEach(record => {
+                const row = document.createElement('tr');
+                row.className = 'hover:bg-gray-50 transition-colors';
+                
+                // 格式化日期
+                const formattedDate = new Date(record.ratingDate).toLocaleDateString('zh-CN');
+                
+                // 生成星级显示
+                const starsHtml = '★'.repeat(record.rating) + '☆'.repeat(5 - record.rating);
+                
+                // 问题简述（截取前20个字符）
+                const problemPreview = record.problemDescription.length > 20 
+                    ? record.problemDescription.substring(0, 20) + '...'
+                    : record.problemDescription;
+                
+                // 整改状态
+                const hasRectification = !!record.rectificationPhoto;
+                const statusHtml = hasRectification 
+                    ? '<span class="px-2 py-1 text-xs font-medium bg-green-100 text-green-800 rounded-full">已整改</span>'
+                    : '<span class="px-2 py-1 text-xs font-medium bg-yellow-100 text-yellow-800 rounded-full">待整改</span>';
+                
+                row.innerHTML = `
+                    <td class="px-6 py-4 whitespace-nowrap">${record.deviceId}</td>
+                    <td class="px-6 py-4 whitespace-nowrap">${formattedDate}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-secondary">${starsHtml}</td>
+                    <td class="px-6 py-4">${problemPreview}</td>
+                    <td class="px-6 py-4 whitespace-nowrap">${statusHtml}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                        <button data-id="${record.id}" class="view-record text-primary hover:text-primary/80 mr-3">
+                            <i class="fa fa-edit mr-1"></i>编辑
+                        </button>
+                        <button data-id="${record.id}" class="delete-record text-danger hover:text-danger/80">
+                            <i class="fa fa-trash mr-1"></i>删除
+                        </button>
+                    </td>
+                `;
+                
+                tableBody.appendChild(row);
+            });
+            
+            // 添加编辑和删除事件监听
+            document.querySelectorAll('.view-record').forEach(btn => {
+                btn.addEventListener('click', function() {
+                    const id = this.getAttribute('data-id');
+                    openEditModal(id);
+                });
+            });
+            
+            document.querySelectorAll('.delete-record').forEach(btn => {
+                btn.addEventListener('click', function() {
+                    const id = this.getAttribute('data-id');
+                    if (confirm('确定要删除这条记录吗？')) {
+                        deleteRecord(id);
+                    }
+                });
+            });
+        }
+        
+        // 更新统计信息
+        function updateStatistics() {
+            document.getElementById('totalRecords').textContent = records.length;
+            
+            const completedCount = records.filter(record => !!record.rectificationPhoto).length;
+            const pendingCount = records.length - completedCount;
+            
+            document.getElementById('pendingRecords').textContent = pendingCount;
+            document.getElementById('completedRecords').textContent = completedCount;
+        }
+        
+        // 初始化搜索功能
+        function initSearch() {
+            const searchInput = document.getElementById('searchInput');
+            
+            searchInput.addEventListener('input', function() {
+                const searchTerm = this.value.toLowerCase().trim();
+                
+                let filteredRecords = records;
+                
+                // 应用当前筛选条件
+                if (currentFilter === 'pending') {
+                    filteredRecords = filteredRecords.filter(record => !record.rectificationPhoto);
+                } else if (currentFilter === 'completed') {
+                    filteredRecords = filteredRecords.filter(record => !!record.rectificationPhoto);
+                }
+                
+                // 应用搜索条件
+                if (searchTerm !== '') {
+                    filteredRecords = filteredRecords.filter(record => 
+                        record.deviceId.toLowerCase().includes(searchTerm)
+                    );
+                }
+                
+                // 确保排序正确
+                filteredRecords.sort((a, b) => {
+                    const numA = parseInt(a.deviceId.replace(/\D/g, '')) || 0;
+                    const numB = parseInt(b.deviceId.replace(/\D/g, '')) || 0;
+                    return numA - numB; // 始终按设备编号升序
+                });
+                
+                updateRecordsTable(filteredRecords);
+            });
+        }
+        
+        // 初始化编辑模态框
+        function initEditModal() {
+            const editModal = document.getElementById('editModal');
+            const closeModalBtn = document.getElementById('closeModalBtn');
+            const cancelEditBtn = document.getElementById('cancelEditBtn');
+            const editForm = document.getElementById('editForm');
+            
+            // 编辑模态框中的照片相关元素
+            const editProblemPhoto = document.getElementById('editProblemPhoto');
+            const editNewProblemPhoto = document.getElementById('editNewProblemPhoto');
+            const editTakeProblemPhoto = document.getElementById('editTakeProblemPhoto');
+            const editNewRectificationPhoto = document.getElementById('editNewRectificationPhoto');
+            const editTakeRectificationPhoto = document.getElementById('editTakeRectificationPhoto');
+            const editRectificationPhotoOptions = document.getElementById('editRectificationPhotoOptions');
+            const editRectificationPhotoPreview = document.getElementById('editRectificationPhotoPreview');
+            const editRectificationPhoto = document.getElementById('editRectificationPhoto');
+            const editRetryRectificationPhoto = document.getElementById('editRetryRectificationPhoto');
+            const editRemoveRectificationPhoto = document.getElementById('editRemoveRectificationPhoto');
+            
+            // 关闭模态框
+            function closeModal() {
+                editModal.classList.add('hidden');
+                editModal.classList.remove('flex');
+                editForm.reset();
+                currentEditingId = null;
+                isEditMode = false;
+            }
+            
+            closeModalBtn.addEventListener('click', closeModal);
+            cancelEditBtn.addEventListener('click', closeModal);
+            
+            // 点击模态框外部关闭
+            editModal.addEventListener('click', function(e) {
+                if (e.target === editModal) {
+                    closeModal();
+                }
+            });
+            
+            // 编辑问题照片 - 从图库选择
+            editNewProblemPhoto.addEventListener('change', function(e) {
+                if (e.target.files && e.target.files[0]) {
+                    const reader = new FileReader();
+                    
+                    reader.onload = function(e) {
+                        editProblemPhoto.src = e.target.result;
+                    }
+                    
+                    reader.readAsDataURL(e.target.files[0]);
+                }
+            });
+            
+            // 编辑问题照片 - 使用相机拍摄
+            editTakeProblemPhoto.addEventListener('click', function() {
+                activePhotoType = 'problem';
+                isEditMode = true;
+                openCameraModal('拍摄问题照片');
+            });
+            
+            // 编辑整改照片 - 从图库选择
+            editNewRectificationPhoto.addEventListener('change', function(e) {
+                if (e.target.files && e.target.files[0]) {
+                    const reader = new FileReader();
+                    
+                    reader.onload = function(e) {
+                        editRectificationPhoto.src = e.target.result;
+                        editRectificationPhotoOptions.classList.add('hidden');
+                        editRectificationPhotoPreview.classList.remove('hidden');
+                    }
+                    
+                    reader.readAsDataURL(e.target.files[0]);
+                }
+            });
+            
+            // 编辑整改照片 - 使用相机拍摄
+            editTakeRectificationPhoto.addEventListener('click', function() {
+                activePhotoType = 'rectification';
+                isEditMode = true;
+                openCameraModal('拍摄整改照片');
+            });
+            
+            // 重新选择整改照片
+            editRetryRectificationPhoto.addEventListener('click', function() {
+                editRectificationPhotoPreview.classList.add('hidden');
+                editRectificationPhotoOptions.classList.remove('hidden');
+                editNewRectificationPhoto.value = '';
+                editRectificationPhoto.src = '';
+            });
+            
+            // 移除整改照片
+            editRemoveRectificationPhoto.addEventListener('click', function() {
+                editRectificationPhotoPreview.classList.add('hidden');
+                editRectificationPhotoOptions.classList.remove('hidden');
+                editNewRectificationPhoto.value = '';
+                editRectificationPhoto.src = '';
+            });
+            
+            // 编辑表单提交
+            editForm.addEventListener('submit', function(e) {
+                e.preventDefault();
+                
+                if (currentEditingId) {
+                    const recordIndex = records.findIndex(r => r.id === currentEditingId);
+                    
+                    if (recordIndex !== -1) {
+                        // 获取表单数据
+                        const deviceId = document.getElementById('editDeviceId').value;
+                        const ratingDate = document.getElementById('editRatingDate').value;
+                        const problemDescription = document.getElementById('editProblemDescription').value;
+                        
+                        // 获取照片数据
+                        const problemPhoto = document.getElementById('editProblemPhoto').src;
+                        const rectificationPhotoPreview = document.getElementById('editRectificationPhotoPreview');
+                        
+                        let rectificationPhoto = null;
+                        if (!rectificationPhotoPreview.classList.contains('hidden')) {
+                            rectificationPhoto = document.getElementById('editRectificationPhoto').src;
+                        }
+                        
+                        // 更新记录
+                        records[recordIndex] = {
+                            ...records[recordIndex],
+                            deviceId,
+                            ratingDate,
+                            rating: editSelectedRating,
+                            problemDescription,
+                            problemPhoto,
+                            rectificationPhoto,
+                            updatedAt: new Date().toISOString()
+                        };
+                        
+                        // 按设备编号重新排序
+                        sortRecordsByDeviceId();
+                        
+                        // 保存记录
+                        saveRecords();
+                        
+                        // 更新表格和统计
+                        updateRecordsTable();
+                        updateStatistics();
+                        
+                        // 关闭模态框
+                        closeModal();
+                        
+                        // 显示成功提示
+                        showToast('记录更新成功');
+                    }
+                }
+            });
+        }
+        
+        // 打开编辑模态框
+        function openEditModal(id) {
+            currentEditingId = id;
+            const record = records.find(r => r.id === id);
+            isEditMode = true;
+            
+            if (record) {
+                // 填充表单数据
+                document.getElementById('editRecordId').value = id;
+                document.getElementById('editDeviceId').value = record.deviceId;
+                document.getElementById('editRatingDate').value = record.ratingDate;
+                document.getElementById('editProblemDescription').value = record.problemDescription;
+                document.getElementById('editProblemPhoto').src = record.problemPhoto;
+                
+                // 设置星级评分
+                editSelectedRating = record.rating;
+                updateStars(document.querySelectorAll('#editStarRating .star'), editSelectedRating);
+                const ratingDescriptions = {
+                    0: "请点击星星进行评分",
+                    1: "很差",
+                    2: "一般",
+                    3: "良好",
+                    4: "很好",
+                    5: "非常好"
+                };
+                document.getElementById('editRatingText').textContent = ratingDescriptions[editSelectedRating];
+                
+                // 处理整改照片
+                const rectificationPhotoOptions = document.getElementById('editRectificationPhotoOptions');
+                const rectificationPhotoPreview = document.getElementById('editRectificationPhotoPreview');
+                const editRectificationPhoto = document.getElementById('editRectificationPhoto');
+                
+                if (record.rectificationPhoto) {
+                    editRectificationPhoto.src = record.rectificationPhoto;
+                    rectificationPhotoOptions.classList.add('hidden');
+                    rectificationPhotoPreview.classList.remove('hidden');
+                } else {
+                    editRectificationPhoto.src = '';
+                    rectificationPhotoPreview.classList.add('hidden');
+                    rectificationPhotoOptions.classList.remove('hidden');
+                }
+                
+                // 显示模态框
+                const editModal = document.getElementById('editModal');
+                editModal.classList.remove('hidden');
+                editModal.classList.add('flex');
+            }
+        }
+        
+        // 删除记录
+        function deleteRecord(id) {
+            const initialLength = records.length;
+            records = records.filter(record => record.id !== id);
+            
+            if (records.length < initialLength) {
+                // 保存记录
+                saveRecords();
+                
+                // 更新表格和统计
+                updateRecordsTable();
+                updateStatistics();
+                
+                // 显示成功提示
+                showToast('记录已删除');
+            }
+        }
+        
+        // 保存记录到本地存储
+        function saveRecords() {
+            localStorage.setItem('ratingRecords', JSON.stringify(records));
+        }
+        
+        // 显示提示消息
+        function showToast(message, type = 'success') {
+            const toast = document.getElementById('toast');
+            const toastMessage = document.getElementById('toastMessage');
+            
+            toastMessage.textContent = message;
+            
+            // 设置提示类型样式
+            if (type === 'error') {
+                toast.classList.remove('bg-success');
+                toast.classList.add('bg-danger');
+            } else {
+                toast.classList.remove('bg-danger');
+                toast.classList.add('bg-success');
+            }
+            
+            // 显示提示
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            toast.classList.add('translate-y-0', 'opacity-100');
+            
+            // 3秒后隐藏
+            setTimeout(() => {
+                toast.classList.remove('translate-y-0', 'opacity-100');
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3000);
+        }
+        
+        // 下载图片
+        function downloadImage(dataUrl, filename) {
+            const link = document.createElement('a');
+            link.download = filename;
+            link.href = dataUrl;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+        
+        // 初始化导出功能
+        function initExportFunctions() {
+            // 导出Excel
+            document.getElementById('exportExcelBtn').addEventListener('click', exportToExcel);
+            
+            // 导出所有照片
+            document.getElementById('exportAllPhotosBtn').addEventListener('click', exportAllPhotos);
+        }
+        
+        // 导出到Excel
+        function exportToExcel() {
+            if (records.length === 0) {
+                showToast('没有记录可导出', 'error');
+                return;
+            }
+            
+            // 根据当前筛选条件准备导出数据
+            let exportRecords = [...records];
+            if (currentFilter === 'pending') {
+                exportRecords = exportRecords.filter(record => !record.rectificationPhoto);
+            } else if (currentFilter === 'completed') {
+                exportRecords = exportRecords.filter(record => !!record.rectificationPhoto);
+            }
+            
+            // 按设备编号升序排序导出数据
+            exportRecords.sort((a, b) => {
+                const numA = parseInt(a.deviceId.replace(/\D/g, '')) || 0;
+                const numB = parseInt(b.deviceId.replace(/\D/g, '')) || 0;
+                return numA - numB;
+            });
+            
+            // 准备导出数据
+            const exportData = exportRecords.map(record => {
+                return {
+                    '设备编号': record.deviceId,
+                    '日期': new Date(record.ratingDate).toLocaleDateString('zh-CN'),
+                    '评分': record.rating,
+                    '问题描述': record.problemDescription,
+                    '整改状态': record.rectificationPhoto ? '已整改' : '待整改',
+                    '记录时间': new Date(record.createdAt).toLocaleString('zh-CN')
+                };
+            });
+            
+            // 创建工作簿和工作表
+            const ws = XLSX.utils.json_to_sheet(exportData);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "星级评价记录");
+            
+            // 导出文件
+            const fileName = `星级评价记录_${new Date().toLocaleDateString('zh-CN').replace(/\//g, '-')}.xlsx`;
+            XLSX.writeFile(wb, fileName);
+            
+            showToast('Excel导出成功');
+        }
+        
+        // 导出所有照片
+        function exportAllPhotos() {
+            if (records.length === 0) {
+                showToast('没有照片可导出', 'error');
+                return;
+            }
+            
+            // 根据当前筛选条件准备导出照片
+            let exportRecords = [...records];
+            if (currentFilter === 'pending') {
+                exportRecords = exportRecords.filter(record => !record.rectificationPhoto);
+            } else if (currentFilter === 'completed') {
+                exportRecords = exportRecords.filter(record => !!record.rectificationPhoto);
+            }
+            
+            // 按设备编号升序排序
+            exportRecords.sort((a, b) => {
+                const numA = parseInt(a.deviceId.replace(/\D/g, '')) || 0;
+                const numB = parseInt(b.deviceId.replace(/\D/g, '')) || 0;
+                return numA - numB;
+            });
+            
+            // 计算总照片数
+            let photoCount = 0;
+            exportRecords.forEach(record => {
+                photoCount++; // 问题照片
+                if (record.rectificationPhoto) photoCount++; // 整改照片
+            });
+            
+            if (photoCount === 0) {
+                showToast('没有照片可导出', 'error');
+                return;
+            }
+            
+            if (confirm(`即将导出 ${photoCount} 张照片，是否继续？`)) {
+                let delay = 0;
+                
+                // 逐个下载照片，添加延迟避免浏览器限制
+                exportRecords.forEach(record => {
+                    // 下载问题照片
+                    setTimeout(() => {
+                        downloadImage(record.problemPhoto, `问题_${record.deviceId}_${record.id}.png`);
+                    }, delay);
+                    delay += 1000;
+                    
+                    // 下载整改照片（如果有）
+                    if (record.rectificationPhoto) {
+                        setTimeout(() => {
+                            downloadImage(record.rectificationPhoto, `整改_${record.deviceId}_${record.id}.png`);
+                        }, delay);
+                        delay += 1000;
+                    }
+                });
+                
+                showToast(`开始导出 ${photoCount} 张照片，请稍候`);
+            }
+        }
+    </script>
+</body>
+</html>
+    
